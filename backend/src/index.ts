@@ -5,6 +5,7 @@ import { pool } from './db.js';
 import authRoutes from './routes/auth.routes.js';
 import categoryRoutes from './routes/categories.routes.js';
 import transactionRoutes from './routes/transactions.routes.js';
+import plannedPurchaseRoutes from './routes/plannedPurchases.routes.js';
 
 dotenv.config();
 
@@ -17,6 +18,7 @@ app.use(express.json());
 app.use('/api/auth', authRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/transactions', transactionRoutes);
+app.use('/api/planned-purchases', plannedPurchaseRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });

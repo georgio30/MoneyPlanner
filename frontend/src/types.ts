@@ -6,6 +6,16 @@ export interface Category {
   type: TxType
 }
 
+export type PurchaseStatus = 'planned' | 'bought' | 'cancelled'
+
+export interface PlannedPurchase {
+  id: number
+  name: string
+  estimated_cost: string
+  target_date: string | null
+  status: PurchaseStatus
+}
+
 export interface Transaction {
   id: number
   type: TxType

@@ -10,6 +10,7 @@ import { DeleteOutlined, LogoutOutlined, PlusOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import { api, getErrorMessage } from '../api'
 import AddTransactionModal from '../components/AddTransactionModal'
+import PlannedPurchases from '../components/PlannedPurchases'
 import type { Transaction } from '../types'
 
 const { Header, Content } = Layout
@@ -179,6 +180,9 @@ function Dashboard() {
                 </Space>
               )}
             </Card>
+          </Col>
+          <Col xs={24}>
+            <PlannedPurchases balance={balance} />
           </Col>
         </Row>
       </Content>
