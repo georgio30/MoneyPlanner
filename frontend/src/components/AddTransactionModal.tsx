@@ -51,6 +51,7 @@ function AddTransactionModal({ open, onClose }: Props) {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['balance'] })
       message.success('Transaction added')
       form.resetFields()
       onClose()

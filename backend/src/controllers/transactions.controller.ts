@@ -85,3 +85,22 @@ export const deleteTransaction = async (req: AuthRequest, res: Response) => {
     return res.status(500).json({ message: 'Server error' });
   }
 };
+
+export const getBalance = async (req: AuthRequest, res: Response) => {
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT
+         COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0) AS income,
+         COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expenses
+       FROM transactions
+       WHERE user_id = ?`,
+      [req.userId],
+    );
+    const income = Number(rows[0]?.income ?? 0);
+    const expenses = Number(rows[0]?.expenses ?? 0);
+    return res.json({ income, expenses, balance: income - expenses });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: 'Server error' });
+  }
+};

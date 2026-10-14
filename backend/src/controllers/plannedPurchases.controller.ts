@@ -86,3 +86,43 @@ export const deletePlannedPurchase = async (req: AuthRequest, res: Response) => 
     return res.status(500).json({ message: 'Server error' });
   }
 };
+
+export const buyPlannedPurchase = async (req: AuthRequest, res: Response) => {
+  const conn = await pool.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, name, estimated_cost, status FROM planned_purchases
+       WHERE id = ? AND user_id = ? FOR UPDATE`,
+      [req.params.id, req.userId],
+    );
+    const purchase = rows[0];
+
+    if (!purchase) {
+      await conn.rollback();
+      return res.status(404).json({ message: 'Planned purchase not found' });
+    }
+    if (purchase.status !== 'planned') {
+      await conn.rollback();
+      return res.status(409).json({ message: 'Purchase is not in planned status' });
+    }
+
+    await conn.query(
+      `INSERT INTO transactions (user_id, type, amount, description, date)
+       VALUES (?, 'expense', ?, ?, CURDATE())`,
+      [req.userId, purchase.estimated_cost, purchase.name],
+    );
+    await conn.query("UPDATE planned_purchases SET status = 'bought' WHERE id = ?", [purchase.id]);
+
+    await conn.commit();
+    return res.json({ id: purchase.id, status: 'bought' });
+  } catch (err) {
+    await conn.rollback();
+    console.error(err);
+    return res.status(500).json({ message: 'Server error' });
+  } finally {
+    conn.release();
+  }
+};

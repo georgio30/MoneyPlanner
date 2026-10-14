@@ -5,6 +5,7 @@ import {
   createPlannedPurchase,
   updatePlannedPurchaseStatus,
   deletePlannedPurchase,
+  buyPlannedPurchase,
 } from '../controllers/plannedPurchases.controller.js';
 
 const router = Router();
@@ -12,6 +13,7 @@ const router = Router();
 router.use(authenticate);
 router.get('/', listPlannedPurchases);
 router.post('/', createPlannedPurchase);
+router.post('/:id/buy', buyPlannedPurchase);
 router.patch('/:id', updatePlannedPurchaseStatus);
 router.delete('/:id', deletePlannedPurchase);
 

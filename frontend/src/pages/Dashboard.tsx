@@ -37,7 +37,10 @@ function Dashboard() {
 
   const remove = useMutation({
     mutationFn: (id: number) => api.delete(`/transactions/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      queryClient.invalidateQueries({ queryKey: ['balance'] })
+    },
     onError: (err) => message.error(getErrorMessage(err)),
   })
 
@@ -182,7 +185,7 @@ function Dashboard() {
             </Card>
           </Col>
           <Col xs={24}>
-            <PlannedPurchases balance={balance} />
+            <PlannedPurchases />
           </Col>
         </Row>
       </Content>
