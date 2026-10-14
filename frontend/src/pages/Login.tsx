@@ -1,13 +1,30 @@
 import { useState } from 'react'
+import PasswordInput from '../components/PasswordInput'
 import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useMutation } from '@tanstack/react-query'
+import { api, getErrorMessage } from '../api'
 
 function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const navigate = useNavigate()
+
+  const login = useMutation({
+    mutationFn: async (credentials: { email: string; password: string }) => {
+      const { data } = await api.post('/auth/login', credentials)
+      return data
+    },
+    onSuccess: (data) => {
+      localStorage.setItem('token', data.token)
+      localStorage.setItem('user', JSON.stringify(data.user))
+      navigate('/dashboard')
+    },
+  })
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    console.log({ email, password })
+    login.mutate({ email, password })
   }
 
   return (
@@ -22,6 +39,12 @@ function Login() {
         <p className="text-center text-gray-500 text-sm">
           Log in to your account
         </p>
+
+        {login.isError && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
+            {getErrorMessage(login.error)}
+          </p>
+        )}
 
         <div>
           <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
@@ -41,9 +64,8 @@ function Login() {
           <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
             Password
           </label>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -53,10 +75,18 @@ function Login() {
 
         <button
           type="submit"
-          className="w-full rounded-lg bg-blue-600 py-2 font-semibold text-white hover:bg-blue-700"
+          disabled={login.isPending}
+          className="w-full rounded-lg bg-blue-600 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
         >
-          Log in
+          {login.isPending ? 'Logging in...' : 'Log in'}
         </button>
+
+        <p className="text-center text-sm text-gray-500">
+          Don't have an account?{' '}
+          <Link to="/register" className="text-blue-600 hover:underline">
+            Register
+          </Link>
+        </p>
       </form>
     </div>
   )
