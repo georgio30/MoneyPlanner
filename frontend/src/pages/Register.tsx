@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { api, getErrorMessage } from '../api'
+import { useCurrencies } from '../hooks'
 
 function Register() {
   const navigate = useNavigate()
@@ -11,10 +12,12 @@ function Register() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [currency, setCurrency] = useState('USD')
   const [formError, setFormError] = useState('')
+  const { data: currencies = [{ code: 'USD', name: 'US Dollar' }] } = useCurrencies()
 
   const register = useMutation({
-    mutationFn: (data: { name: string; email: string; password: string }) =>
+    mutationFn: (data: { name: string; email: string; password: string; base_currency: string }) =>
       api.post('/auth/register', data),
     onSuccess: () => navigate('/login'),
   })
@@ -28,7 +31,7 @@ function Register() {
       return
     }
 
-    register.mutate({ name, email, password })
+    register.mutate({ name, email, password, base_currency: currency })
   }
 
   const error = formError || (register.isError ? getErrorMessage(register.error) : '')
@@ -85,7 +88,7 @@ function Register() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            minLength={6}
+            minLength={8}
             className={inputClass}
           />
         </div>
@@ -101,6 +104,22 @@ function Register() {
             required
             className={inputClass}
           />
+        </div>
+
+        <div>
+          <label htmlFor="currency" className={labelClass}>Main currency</label>
+          <select
+            id="currency"
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            className={inputClass}
+          >
+            {currencies.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} · {c.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
