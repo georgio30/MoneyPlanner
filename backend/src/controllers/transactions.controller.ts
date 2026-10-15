@@ -2,105 +2,160 @@ import type { Response } from 'express';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../db.js';
 import type { AuthRequest } from '../middleware/auth.middleware.js';
+import { uid } from '../middleware/auth.middleware.js';
+import { badRequest, notFound } from '../lib/http.js';
+import { centsToDecimal, fromCents, toCents } from '../lib/money.js';
+import { monthRange } from '../lib/dates.js';
+import {
+  body, currency, idParam, optionalId, optionalRate, optionalString, queryDate, queryInt, queryMonth,
+  queryString, requiredAmount, requiredDate, requiredEnum,
+} from '../lib/validate.js';
+import { assertCategory } from '../services/categories.service.js';
+import { toBase } from '../services/fx.service.js';
+import { getBaseCurrency } from '../services/users.service.js';
+import { checkBudgetAlerts } from '../services/budgets.service.js';
+import { getBalanceCents } from '../services/transactions.service.js';
 
-const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const TYPES = ['income', 'expense'] as const;
+
+const SELECT = `SELECT t.id, t.type, t.amount, t.currency, t.fx_rate, t.base_amount, t.description,
+                       t.date, t.category_id, c.name AS category_name, t.recurring_bill_id
+                FROM transactions t
+                LEFT JOIN categories c ON c.id = t.category_id`;
+
+export function serializeTransaction(r: RowDataPacket) {
+  return {
+    id: r.id,
+    type: r.type,
+    amount: fromCents(toCents(r.amount)),
+    currency: r.currency,
+    fx_rate: Number(r.fx_rate),
+    base_amount: fromCents(toCents(r.base_amount)),
+    description: r.description,
+    date: r.date,
+    category_id: r.category_id,
+    category_name: r.category_name,
+    recurring_bill_id: r.recurring_bill_id ?? null,
+  };
+}
+
+/** Validates a create/update payload and converts it to the user's base currency. */
+async function parseTransaction(req: AuthRequest) {
+  const b = body(req);
+  const userId = uid(req);
+  const type = requiredEnum(b, 'type', TYPES);
+  const cents = requiredAmount(b, 'amount');
+  const date = requiredDate(b, 'date');
+  const categoryId = optionalId(b, 'category_id');
+  const description = optionalString(b, 'description', 255);
+  const cur = currency(b, 'currency', await getBaseCurrency(userId));
+  const conversion = await toBase(userId, cur, cents, optionalRate(b, 'fx_rate'));
+
+  await assertCategory(userId, categoryId, type);
+  return { type, cents, date, categoryId, description, ...conversion };
+}
 
 export const listTransactions = async (req: AuthRequest, res: Response) => {
-  const month = req.query.month as string | undefined;
+  const month = queryMonth(req.query.month);
+  let from = queryDate(req.query.from, 'from');
+  let to = queryDate(req.query.to, 'to');
+  if (month) ({ start: from, end: to } = monthRange(month));
+  const type = queryString(req.query.type);
+  if (type && !TYPES.includes(type as (typeof TYPES)[number])) throw badRequest('type must be income or expense');
+  const category = queryString(req.query.category_id);
+  const search = queryString(req.query.q);
+  const page = queryInt(req.query.page, 'page', 1, 100_000, 1);
+  const pageSize = queryInt(req.query.pageSize, 'pageSize', 1, 500, 50);
 
-  if (month && !MONTH_RE.test(month)) {
-    return res.status(400).json({ message: 'month must be YYYY-MM' });
+  const where = ['t.user_id = ?'];
+  const params: (string | number)[] = [uid(req)];
+  if (from) (where.push('t.date >= ?'), params.push(from));
+  if (to) (where.push('t.date <= ?'), params.push(to));
+  if (type) (where.push('t.type = ?'), params.push(type));
+  if (category === 'none') where.push('t.category_id IS NULL');
+  else if (category) {
+    const id = Number(category);
+    if (!Number.isSafeInteger(id) || id <= 0) throw badRequest('Invalid category_id');
+    where.push('t.category_id = ?');
+    params.push(id);
   }
+  if (search) {
+    if (search.length > 100) throw badRequest('q is too long');
+    where.push("t.description LIKE ? ESCAPE '\\\\'");
+    params.push(`%${search.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+  }
+  const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  try {
-    const params: (string | number | undefined)[] = [req.userId];
-    let where = 'WHERE t.user_id = ?';
-    if (month) {
-      where += " AND DATE_FORMAT(t.date, '%Y-%m') = ?";
-      params.push(month);
-    }
-
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT t.id, t.type, t.amount, t.description,
-              DATE_FORMAT(t.date, '%Y-%m-%d') AS date,
-              t.category_id, c.name AS category_name
-       FROM transactions t
-       LEFT JOIN categories c ON c.id = t.category_id
-       ${where}
-       ORDER BY t.date DESC, t.id DESC`,
+  const [[rows], [agg]] = await Promise.all([
+    pool.query<RowDataPacket[]>(`${SELECT} ${whereSql} ORDER BY t.date DESC, t.id DESC LIMIT ? OFFSET ?`, [
+      ...params,
+      pageSize,
+      (page - 1) * pageSize,
+    ]),
+    pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN t.type = 'income'  THEN t.base_amount END), 0) AS income,
+              COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.base_amount END), 0) AS expenses
+       FROM transactions t ${whereSql}`,
       params,
-    );
-    return res.json(rows);
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Server error' });
-  }
+    ),
+  ]);
+
+  const income = toCents(agg[0]?.income);
+  const expenses = toCents(agg[0]?.expenses);
+  return res.json({
+    items: rows.map(serializeTransaction),
+    total: Number(agg[0]?.total ?? 0),
+    page,
+    pageSize,
+    totals: { income: fromCents(income), expenses: fromCents(expenses), net: fromCents(income - expenses) },
+  });
+};
+
+export const getTransaction = async (req: AuthRequest, res: Response) => {
+  const [rows] = await pool.query<RowDataPacket[]>(`${SELECT} WHERE t.id = ? AND t.user_id = ?`, [
+    idParam(req),
+    uid(req),
+  ]);
+  if (!rows[0]) throw notFound('Transaction');
+  return res.json(serializeTransaction(rows[0]));
 };
 
 export const createTransaction = async (req: AuthRequest, res: Response) => {
-  const { type, amount, description, date, category_id } = req.body;
+  const t = await parseTransaction(req);
+  const [result] = await pool.query<ResultSetHeader>(
+    `INSERT INTO transactions (user_id, category_id, type, amount, currency, fx_rate, base_amount, description, date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uid(req), t.categoryId, t.type, centsToDecimal(t.cents), t.currency, t.fxRate, centsToDecimal(t.baseCents), t.description, t.date],
+  );
+  if (t.type === 'expense') await checkBudgetAlerts(uid(req), t.date);
+  return res.status(201).json({ id: result.insertId });
+};
 
-  if (!['income', 'expense'].includes(type) || !date) {
-    return res.status(400).json({ message: 'type and date are required' });
-  }
-  if (typeof amount !== 'number' || !(amount > 0)) {
-    return res.status(400).json({ message: 'amount must be a positive number' });
-  }
-
-  try {
-    if (category_id) {
-      const [cats] = await pool.query<RowDataPacket[]>(
-        'SELECT id FROM categories WHERE id = ? AND user_id = ?',
-        [category_id, req.userId],
-      );
-      if (cats.length === 0) {
-        return res.status(400).json({ message: 'Invalid category' });
-      }
-    }
-
-    const [result] = await pool.query<ResultSetHeader>(
-      `INSERT INTO transactions (user_id, category_id, type, amount, description, date)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [req.userId, category_id ?? null, type, amount, description || null, date],
-    );
-    return res.status(201).json({ id: result.insertId });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Server error' });
-  }
+export const updateTransaction = async (req: AuthRequest, res: Response) => {
+  const id = idParam(req);
+  const t = await parseTransaction(req);
+  const [result] = await pool.query<ResultSetHeader>(
+    `UPDATE transactions
+     SET category_id = ?, type = ?, amount = ?, currency = ?, fx_rate = ?, base_amount = ?, description = ?, date = ?
+     WHERE id = ? AND user_id = ?`,
+    [t.categoryId, t.type, centsToDecimal(t.cents), t.currency, t.fxRate, centsToDecimal(t.baseCents), t.description, t.date, id, uid(req)],
+  );
+  if (result.affectedRows === 0) throw notFound('Transaction');
+  if (t.type === 'expense') await checkBudgetAlerts(uid(req), t.date);
+  return res.json({ id });
 };
 
 export const deleteTransaction = async (req: AuthRequest, res: Response) => {
-  try {
-    const [result] = await pool.query<ResultSetHeader>(
-      'DELETE FROM transactions WHERE id = ? AND user_id = ?',
-      [req.params.id, req.userId],
-    );
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ message: 'Transaction not found' });
-    }
-    return res.status(204).send();
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Server error' });
-  }
+  const [result] = await pool.query<ResultSetHeader>('DELETE FROM transactions WHERE id = ? AND user_id = ?', [
+    idParam(req),
+    uid(req),
+  ]);
+  if (result.affectedRows === 0) throw notFound('Transaction');
+  return res.status(204).send();
 };
 
 export const getBalance = async (req: AuthRequest, res: Response) => {
-  try {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT
-         COALESCE(SUM(CASE WHEN type = 'income'  THEN amount END), 0) AS income,
-         COALESCE(SUM(CASE WHEN type = 'expense' THEN amount END), 0) AS expenses
-       FROM transactions
-       WHERE user_id = ?`,
-      [req.userId],
-    );
-    const income = Number(rows[0]?.income ?? 0);
-    const expenses = Number(rows[0]?.expenses ?? 0);
-    return res.json({ income, expenses, balance: income - expenses });
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ message: 'Server error' });
-  }
+  const { income, expenses, balance } = await getBalanceCents(uid(req));
+  return res.json({ income: fromCents(income), expenses: fromCents(expenses), balance: fromCents(balance) });
 };

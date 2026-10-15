@@ -5,6 +5,9 @@ export interface AuthRequest extends Request {
   userId?: number;
 }
 
+/** The authenticated user's id; only call from routes behind `authenticate`. */
+export const uid = (req: AuthRequest): number => req.userId as number;
+
 export const authenticate = (req: AuthRequest, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
 
@@ -13,15 +16,12 @@ export const authenticate = (req: AuthRequest, res: Response, next: NextFunction
   }
 
   const token = header.slice('Bearer '.length);
-  const secret = process.env.JWT_SECRET;
-
-  if (!secret) {
-    console.error('JWT_SECRET is not set in .env');
-    return res.status(500).json({ message: 'Server error' });
-  }
+  const secret = process.env.JWT_SECRET as string;
 
   try {
-    const payload = jwt.verify(token, secret) as { userId: number };
+    // Pin the algorithm so a token can't pick a weaker one (e.g. "none").
+    const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as { userId?: unknown };
+    if (typeof payload.userId !== 'number') throw new Error('Malformed token');
     req.userId = payload.userId;
     next();
   } catch {
