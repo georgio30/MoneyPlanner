@@ -3,9 +3,8 @@ import PasswordInput from '../components/PasswordInput'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
-import { LockOutlined, MailOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons'
 import { api, getErrorMessage } from '../api'
-import AuthLayout, { AuthAlert, FieldIcon, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
+import AuthLayout, { AuthAlert, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
 
 function Register() {
   const navigate = useNavigate()
@@ -37,8 +36,7 @@ function Register() {
 
   return (
     <AuthLayout
-      title="Create your account"
-      subtitle="Start planning your money in under a minute."
+      title="Create an account"
       footer={
         <>
           Already have an account?{' '}
@@ -53,74 +51,59 @@ function Register() {
 
         <div>
           <label htmlFor="name" className={authLabelClass}>Name</label>
-          <div className="relative">
-            <FieldIcon><UserOutlined /></FieldIcon>
-            <input
-              id="name"
-              type="text"
-              autoComplete="name"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-              className={authInputClass}
-            />
-          </div>
+          <input
+            id="name"
+            type="text"
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            autoFocus
+            className={authInputClass}
+          />
         </div>
 
         <div>
           <label htmlFor="email" className={authLabelClass}>Email</label>
-          <div className="relative">
-            <FieldIcon><MailOutlined /></FieldIcon>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className={authInputClass}
-            />
-          </div>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className={authInputClass}
+          />
         </div>
 
         <div>
           <label htmlFor="password" className={authLabelClass}>Password</label>
-          <div className="relative">
-            <FieldIcon><LockOutlined /></FieldIcon>
-            <PasswordInput
-              id="password"
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              className={authInputClass}
-            />
-          </div>
+          <PasswordInput
+            id="password"
+            autoComplete="new-password"
+            placeholder="At least 8 characters"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={8}
+            className={authInputClass}
+          />
         </div>
 
         <div>
           <label htmlFor="confirmPassword" className={authLabelClass}>Confirm password</label>
-          <div className="relative">
-            <FieldIcon><SafetyOutlined /></FieldIcon>
-            <PasswordInput
-              id="confirmPassword"
-              autoComplete="new-password"
-              placeholder="Repeat your password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              className={authInputClass}
-            />
-          </div>
+          <PasswordInput
+            id="confirmPassword"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+            className={authInputClass}
+          />
         </div>
 
         <button type="submit" disabled={register.isPending} className={authButtonClass}>
-          {register.isPending ? 'Creating account...' : 'Create account'}
+          {register.isPending ? 'Creating account...' : 'Register'}
         </button>
       </form>
     </AuthLayout>

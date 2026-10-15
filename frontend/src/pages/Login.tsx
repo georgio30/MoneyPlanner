@@ -3,9 +3,8 @@ import PasswordInput from '../components/PasswordInput'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
-import { LockOutlined, MailOutlined } from '@ant-design/icons'
 import { api, getErrorMessage } from '../api'
-import AuthLayout, { AuthAlert, FieldIcon, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
+import AuthLayout, { AuthAlert, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
 
 function Login() {
   const [email, setEmail] = useState('')
@@ -31,13 +30,12 @@ function Login() {
 
   return (
     <AuthLayout
-      title="Welcome back"
-      subtitle="Log in to see your budgets, bills and goals."
+      title="Log in to Money Planner"
       footer={
         <>
           Don't have an account?{' '}
           <Link to="/register" className="font-semibold text-[#2a78d6] hover:underline">
-            Create one
+            Register
           </Link>
         </>
       }
@@ -47,36 +45,28 @@ function Login() {
 
         <div>
           <label htmlFor="email" className={authLabelClass}>Email</label>
-          <div className="relative">
-            <FieldIcon><MailOutlined /></FieldIcon>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoFocus
-              className={authInputClass}
-            />
-          </div>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoFocus
+            className={authInputClass}
+          />
         </div>
 
         <div>
           <label htmlFor="password" className={authLabelClass}>Password</label>
-          <div className="relative">
-            <FieldIcon><LockOutlined /></FieldIcon>
-            <PasswordInput
-              id="password"
-              autoComplete="current-password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className={authInputClass}
-            />
-          </div>
+          <PasswordInput
+            id="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            className={authInputClass}
+          />
         </div>
 
         <button type="submit" disabled={login.isPending} className={authButtonClass}>
