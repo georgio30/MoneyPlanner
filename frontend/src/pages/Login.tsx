@@ -3,7 +3,9 @@ import PasswordInput from '../components/PasswordInput'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
+import { LockOutlined, MailOutlined } from '@ant-design/icons'
 import { api, getErrorMessage } from '../api'
+import AuthLayout, { AuthAlert, FieldIcon, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
 
 function Login() {
   const [email, setEmail] = useState('')
@@ -28,67 +30,60 @@ function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100 px-4">
-      <form
-        onSubmit={handleSubmit}
-        className="w-full max-w-sm bg-white rounded-xl shadow p-8 space-y-5"
-      >
-        <h1 className="text-2xl font-bold text-gray-800 text-center">
-          Money Planner
-        </h1>
-        <p className="text-center text-gray-500 text-sm">
-          Log in to your account
-        </p>
-
-        {login.isError && (
-          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
-            {getErrorMessage(login.error)}
-          </p>
-        )}
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Log in to see your budgets, bills and goals."
+      footer={
+        <>
+          Don't have an account?{' '}
+          <Link to="/register" className="font-semibold text-[#2a78d6] hover:underline">
+            Create one
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {login.isError && <AuthAlert message={getErrorMessage(login.error)} />}
 
         <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label htmlFor="email" className={authLabelClass}>Email</label>
+          <div className="relative">
+            <FieldIcon><MailOutlined /></FieldIcon>
+            <input
+              id="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoFocus
+              className={authInputClass}
+            />
+          </div>
         </div>
 
         <div>
-          <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
-            Password
-          </label>
-          <PasswordInput
-            id="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <label htmlFor="password" className={authLabelClass}>Password</label>
+          <div className="relative">
+            <FieldIcon><LockOutlined /></FieldIcon>
+            <PasswordInput
+              id="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              className={authInputClass}
+            />
+          </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={login.isPending}
-          className="w-full rounded-lg bg-blue-600 py-2 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-        >
+        <button type="submit" disabled={login.isPending} className={authButtonClass}>
           {login.isPending ? 'Logging in...' : 'Log in'}
         </button>
-
-        <p className="text-center text-sm text-gray-500">
-          Don't have an account?{' '}
-          <Link to="/register" className="text-blue-600 hover:underline">
-            Register
-          </Link>
-        </p>
       </form>
-    </div>
+    </AuthLayout>
   )
 }
 
