@@ -1,10 +1,12 @@
 import type { Request, Response } from 'express';
+import { createHash, randomBytes } from 'node:crypto';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
 import { HttpError, conflict } from '../lib/http.js';
 import { body, currency, requiredString } from '../lib/validate.js';
+import { sendMail } from '../lib/mailer.js';
 
 const BCRYPT_ROUNDS = 12;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -72,4 +74,77 @@ export const register = async (req: Request, res: Response) => {
     if ((err as { code?: string }).code === 'ER_DUP_ENTRY') throw conflict('Email already exists');
     throw err;
   }
+};
+
+export const RESET_TOKEN_TTL_MINUTES = 30;
+
+export const hashResetToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+function appUrl(): string {
+  const url = process.env.APP_URL ?? (process.env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0] ?? '';
+  return url.trim().replace(/\/+$/, '');
+}
+
+async function issuePasswordReset(email: string): Promise<void> {
+  const [users] = await pool.query<RowDataPacket[]>('SELECT id, name FROM users WHERE email = ?', [email]);
+  const user = users[0];
+  if (!user) return;
+
+  const token = randomBytes(32).toString('base64url');
+  // A new link replaces any earlier one that hasn't been used yet.
+  await pool.query('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [user.id]);
+  await pool.query(
+    'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL ? MINUTE)',
+    [user.id, hashResetToken(token), RESET_TOKEN_TTL_MINUTES],
+  );
+
+  const link = `${appUrl()}/reset-password?token=${token}`;
+  await sendMail({
+    to: email,
+    subject: 'Reset your Money Planner password',
+    text:
+      `Hi ${user.name},\n\nUse the link below to choose a new password. ` +
+      `It expires in ${RESET_TOKEN_TTL_MINUTES} minutes and can only be used once.\n\n${link}\n\n` +
+      `If you didn't ask for this, you can ignore this email.`,
+  });
+}
+
+export const forgotPassword = async (req: Request, res: Response) => {
+  const email = parseEmail(body(req));
+  // Respond before doing the work: the same answer and timing whether or not
+  // the account exists, so this endpoint can't be used to discover emails.
+  issuePasswordReset(email).catch((err) => console.error('Password reset email failed:', err));
+  return res.json({ message: 'If an account exists for that email, a reset link has been sent.' });
+};
+
+export const resetPassword = async (req: Request, res: Response) => {
+  const b = body(req);
+  const token = typeof b.token === 'string' ? b.token : '';
+  if (!token) throw new HttpError(400, 'Reset token is required');
+  const password = parseNewPassword(b);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Lock the row so the same link can't be redeemed twice concurrently.
+    const [rows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, user_id FROM password_resets
+        WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW() FOR UPDATE`,
+      [hashResetToken(token)],
+    );
+    const reset = rows[0];
+    if (!reset) throw new HttpError(400, 'This reset link is invalid or has expired');
+
+    await conn.query('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, reset.user_id]);
+    await conn.query('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [reset.user_id]);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+
+  return res.json({ message: 'Your password has been reset. You can now log in.' });
 };

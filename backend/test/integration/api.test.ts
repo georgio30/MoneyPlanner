@@ -12,6 +12,8 @@ dotenv.config({ quiet: true });
 process.env.DB_NAME = 'moneyplanner_test';
 process.env.FX_PROVIDER = 'off';
 process.env.AUTH_RATE_LIMIT = '1000';
+process.env.MAIL_LOG = 'off';
+delete process.env.SMTP_HOST;
 
 let server: Server;
 let base = '';
@@ -144,6 +146,68 @@ describe('auth and security', () => {
     const r = await call('GET', '/health');
     assert.equal(r.headers.get('x-powered-by'), null);
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  });
+});
+
+describe('password reset', () => {
+  async function registerUser(): Promise<{ id: number; email: string }> {
+    const email = `reset${++seq}_${Date.now()}@test.local`;
+    const r = await call('POST', '/auth/register', undefined, { name: 'Reset', email, password: 'password123' });
+    assert.equal(r.status, 201);
+    return { id: r.body.id, email };
+  }
+
+  // The real token only ever leaves the server by email, so plant a known one.
+  async function plantToken(userId: number, token: string, ttlMinutes = 30) {
+    const { pool } = await import('../../src/db.js');
+    const { hashResetToken } = await import('../../src/controllers/auth.Controller.js');
+    await pool.query(
+      'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL ? MINUTE)',
+      [userId, hashResetToken(token), ttlMinutes],
+    );
+  }
+
+  test('forgot-password answers the same for known and unknown emails', async () => {
+    const { id, email } = await registerUser();
+    const known = await call('POST', '/auth/forgot-password', undefined, { email });
+    const unknown = await call('POST', '/auth/forgot-password', undefined, { email: 'nobody@test.local' });
+    assert.equal(known.status, 200);
+    assert.deepEqual(known.body, unknown.body);
+    assert.equal((await call('POST', '/auth/forgot-password', undefined, { email: 'bad' })).status, 400);
+
+    // The link is issued in the background after the response.
+    const { pool } = await import('../../src/db.js');
+    let rows: any[] = [];
+    for (let i = 0; i < 50 && rows.length === 0; i++) {
+      [rows] = await pool.query<any[]>('SELECT token_hash FROM password_resets WHERE user_id = ?', [id]);
+      if (rows.length === 0) await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].token_hash, /^[0-9a-f]{64}$/);
+  });
+
+  test('a reset link sets a new password and works only once', async () => {
+    const { id, email } = await registerUser();
+    await plantToken(id, 'valid-token');
+
+    const short = await call('POST', '/auth/reset-password', undefined, { token: 'valid-token', password: 'short' });
+    assert.equal(short.status, 400);
+
+    const ok = await call('POST', '/auth/reset-password', undefined, { token: 'valid-token', password: 'newpassword1' });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal((await call('POST', '/auth/login', undefined, { email, password: 'newpassword1' })).status, 200);
+    assert.equal((await call('POST', '/auth/login', undefined, { email, password: 'password123' })).status, 401);
+
+    const again = await call('POST', '/auth/reset-password', undefined, { token: 'valid-token', password: 'another123' });
+    assert.equal(again.status, 400);
+  });
+
+  test('expired, unknown and missing tokens are rejected', async () => {
+    const { id } = await registerUser();
+    await plantToken(id, 'expired-token', -1);
+    assert.equal((await call('POST', '/auth/reset-password', undefined, { token: 'expired-token', password: 'newpassword1' })).status, 400);
+    assert.equal((await call('POST', '/auth/reset-password', undefined, { token: 'nope', password: 'newpassword1' })).status, 400);
+    assert.equal((await call('POST', '/auth/reset-password', undefined, { password: 'newpassword1' })).status, 400);
   });
 });
 

@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import PasswordInput from '../components/PasswordInput'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { api, getErrorMessage } from '../api'
-import AuthLayout, { AuthAlert, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
+import AuthLayout, { AuthAlert, AuthNotice, authButtonClass, authInputClass, authLabelClass } from '../components/AuthLayout'
 
 function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const navigate = useNavigate()
+  // Set by the reset-password page after a successful reset.
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
 
   const login = useMutation({
     mutationFn: async (credentials: { email: string; password: string }) => {
@@ -41,6 +43,7 @@ function Login() {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-5">
+        {notice && !login.isError && <AuthNotice message={notice} />}
         {login.isError && <AuthAlert message={getErrorMessage(login.error)} />}
 
         <div>
@@ -58,7 +61,12 @@ function Login() {
         </div>
 
         <div>
-          <label htmlFor="password" className={authLabelClass}>Password</label>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="password" className="text-sm font-medium text-slate-700">Password</label>
+            <Link to="/forgot-password" className="text-sm font-medium text-[#2a78d6] hover:underline">
+              Forgot password?
+            </Link>
+          </div>
           <PasswordInput
             id="password"
             autoComplete="current-password"
