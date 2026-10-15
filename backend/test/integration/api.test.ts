@@ -142,6 +142,12 @@ describe('auth and security', () => {
     assert.equal(bad.status, 400);
   });
 
+  test('login tokens expire after 3 days', async () => {
+    const token = await newUser();
+    const { iat, exp } = JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
+    assert.equal(exp - iat, 3 * 24 * 60 * 60);
+  });
+
   test('security headers are set', async () => {
     const r = await call('GET', '/health');
     assert.equal(r.headers.get('x-powered-by'), null);
@@ -188,6 +194,7 @@ describe('password reset', () => {
 
   test('a reset link sets a new password and works only once', async () => {
     const { id, email } = await registerUser();
+    const before = (await call('POST', '/auth/login', undefined, { email, password: 'password123' })).body.token;
     await plantToken(id, 'valid-token');
 
     const short = await call('POST', '/auth/reset-password', undefined, { token: 'valid-token', password: 'short' });
@@ -200,6 +207,9 @@ describe('password reset', () => {
 
     const again = await call('POST', '/auth/reset-password', undefined, { token: 'valid-token', password: 'another123' });
     assert.equal(again.status, 400);
+
+    // Sessions from before the reset are logged out.
+    assert.equal((await call('GET', '/users/me', before)).status, 401);
   });
 
   test('expired, unknown and missing tokens are rejected', async () => {
@@ -665,7 +675,12 @@ describe('profile and currency settings', () => {
     const t = await newUser();
     assert.equal((await call('PUT', '/users/me/password', t, { current_password: 'wrong', new_password: 'newpassword1' })).status, 400);
     assert.equal((await call('PUT', '/users/me/password', t, { current_password: 'password123', new_password: 'short' })).status, 400);
-    assert.equal((await call('PUT', '/users/me/password', t, { current_password: 'password123', new_password: 'newpassword1' })).status, 204);
+    const changed = await call('PUT', '/users/me/password', t, { current_password: 'password123', new_password: 'newpassword1' });
+    assert.equal(changed.status, 200);
+
+    // Every older session is logged out; the one that made the change carries on with its new token.
+    assert.equal((await call('GET', '/users/me', t)).status, 401);
+    assert.equal((await call('GET', '/users/me', changed.body.token)).status, 200);
   });
 
   test('currencies list is public', async () => {

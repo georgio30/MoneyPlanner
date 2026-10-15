@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { EXPIRED_MESSAGE, endSession } from './session'
 
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 
@@ -17,9 +18,7 @@ api.interceptors.response.use(
   (err) => {
     const isAuthCall = err.config?.url?.startsWith('/auth/')
     if (axios.isAxiosError(err) && err.response?.status === 401 && !isAuthCall) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      if (window.location.pathname !== '/login') window.location.assign('/login')
+      endSession(EXPIRED_MESSAGE)
     }
     return Promise.reject(err)
   },

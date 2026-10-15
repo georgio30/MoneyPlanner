@@ -32,8 +32,11 @@ export function parseNewPassword(b: Record<string, unknown>, key = 'password'): 
   return password;
 }
 
-export function signToken(userId: number): string {
-  return jwt.sign({ userId }, process.env.JWT_SECRET as string, { expiresIn: '7d', algorithm: 'HS256' });
+// Sessions end 3 days after login, whatever happens in between.
+export const SESSION_TTL_SECONDS = 3 * 24 * 60 * 60;
+
+export function signToken(userId: number, tokenVersion: number): string {
+  return jwt.sign({ userId, ver: tokenVersion }, process.env.JWT_SECRET as string, { expiresIn: SESSION_TTL_SECONDS, algorithm: 'HS256' });
 }
 
 export const login = async (req: Request, res: Response) => {
@@ -43,7 +46,7 @@ export const login = async (req: Request, res: Response) => {
   if (!email || !password) throw new HttpError(400, 'email and password are required');
 
   const [users] = await pool.query<RowDataPacket[]>(
-    'SELECT id, name, email, password_hash, base_currency FROM users WHERE email = ?',
+    'SELECT id, name, email, password_hash, base_currency, token_version FROM users WHERE email = ?',
     [email],
   );
   const user = users[0];
@@ -51,7 +54,7 @@ export const login = async (req: Request, res: Response) => {
   if (!user || !match) throw new HttpError(401, 'Invalid credentials');
 
   return res.json({
-    token: signToken(user.id),
+    token: signToken(user.id, user.token_version),
     user: { id: user.id, name: user.name, email: user.email, base_currency: user.base_currency },
   });
 };
@@ -136,7 +139,7 @@ export const resetPassword = async (req: Request, res: Response) => {
     const reset = rows[0];
     if (!reset) throw new HttpError(400, 'This reset link is invalid or has expired');
 
-    await conn.query('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, reset.user_id]);
+    await conn.query('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [passwordHash, reset.user_id]);
     await conn.query('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL', [reset.user_id]);
     await conn.commit();
   } catch (err) {

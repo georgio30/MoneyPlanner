@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button, Card, Col, Form, Input, Row, Select, Typography, message } from 'antd'
 import { api, getErrorMessage } from '../api'
+import { saveSession } from '../session'
 import { useCurrencies, useMe } from '../hooks'
 import PageHeader from '../components/PageHeader'
 import type { User } from '../types'
@@ -30,10 +31,12 @@ function Settings() {
 
   const changePassword = useMutation({
     mutationFn: (v: { current_password: string; new_password: string }) =>
-      api.put('/users/me/password', { current_password: v.current_password, new_password: v.new_password }),
-    onSuccess: () => {
+      api.put<{ token: string }>('/users/me/password', { current_password: v.current_password, new_password: v.new_password }),
+    onSuccess: ({ data }) => {
+      // The change logs out every other session; keep this one with the new token.
+      saveSession(data.token)
       password.resetFields()
-      message.success('Password changed')
+      message.success('Password changed. Other devices have been logged out.')
     },
     onError: (err) => message.error(getErrorMessage(err)),
   })

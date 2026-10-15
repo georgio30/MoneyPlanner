@@ -7,7 +7,7 @@ import { uid } from '../middleware/auth.middleware.js';
 import { HttpError, conflict } from '../lib/http.js';
 import { body, currency, requiredString } from '../lib/validate.js';
 import { CURRENCIES } from '../lib/currencies.js';
-import { parseNewPassword } from './auth.Controller.js';
+import { parseNewPassword, signToken } from './auth.Controller.js';
 
 async function loadUser(userId: number) {
   const [rows] = await pool.query<RowDataPacket[]>(
@@ -61,8 +61,13 @@ export const changePassword = async (req: AuthRequest, res: Response) => {
   if (!rows[0] || !(await bcrypt.compare(current, rows[0].password_hash))) {
     throw new HttpError(400, 'Current password is incorrect');
   }
-  await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(next, 12), uid(req)]);
-  return res.status(204).send();
+  // Log out every other session; this one continues with a fresh token.
+  await pool.query('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?', [
+    await bcrypt.hash(next, 12),
+    uid(req),
+  ]);
+  const [[user]] = await pool.query<RowDataPacket[]>('SELECT token_version FROM users WHERE id = ?', [uid(req)]);
+  return res.json({ token: signToken(uid(req), user!.token_version) });
 };
 
 export const listCurrencies = (_req: AuthRequest, res: Response) => {

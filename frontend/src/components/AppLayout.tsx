@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons'
 import NotificationBell from './NotificationBell'
 import { useMe } from '../hooks'
+import { clearSession, expireSession, sessionProblem, useSessionGuard } from '../session'
 
 const { Header, Sider, Content } = Layout
 
@@ -32,14 +33,18 @@ function AppLayout() {
   const queryClient = useQueryClient()
   const screens = Grid.useBreakpoint()
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const token = localStorage.getItem('token')
   const { data: me } = useMe()
+  useSessionGuard()
 
-  if (!token) return <Navigate to="/login" replace />
+  // Expired or idle sessions never render the app, even for a moment.
+  const problem = sessionProblem()
+  if (problem) {
+    expireSession(problem === 'missing' ? undefined : problem)
+    return <Navigate to="/login" replace />
+  }
 
   const logout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
+    clearSession()
     queryClient.clear()
     navigate('/login')
   }
