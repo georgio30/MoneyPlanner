@@ -1,9 +1,6 @@
-CREATE DATABASE IF NOT EXISTS moneyplanner
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE moneyplanner;
 
 -- Users: identity + auth (store only the password HASH, never the password)
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name          VARCHAR(100) NOT NULL,
   email         VARCHAR(255) NOT NULL UNIQUE,
@@ -12,7 +9,7 @@ CREATE TABLE users (
 );
 
 -- Categories: each user has their own (Salary, Food, Rent, ...)
-CREATE TABLE categories (
+CREATE TABLE IF NOT EXISTS categories (
   id      INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   name    VARCHAR(100) NOT NULL,
@@ -22,7 +19,7 @@ CREATE TABLE categories (
 );
 
 -- Transactions: every money-in (income) or money-out (expense) record
-CREATE TABLE transactions (
+CREATE TABLE IF NOT EXISTS transactions (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id     INT UNSIGNED NOT NULL,
   category_id INT UNSIGNED NULL,
@@ -37,7 +34,7 @@ CREATE TABLE transactions (
 );
 
 -- Planned purchases: things the user wants to buy next
-CREATE TABLE planned_purchases (
+CREATE TABLE IF NOT EXISTS planned_purchases (
   id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id        INT UNSIGNED NOT NULL,
   name           VARCHAR(150) NOT NULL,

@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 export const pool = mysql.createPool({
   host: process.env.DB_HOST ?? 'localhost',
@@ -10,4 +10,7 @@ export const pool = mysql.createPool({
   database: process.env.DB_NAME ?? 'moneyplanner',
   waitForConnections: true,
   connectionLimit: 10,
+  // DATE columns come back as 'YYYY-MM-DD' strings instead of JS Dates shifted
+  // by the server timezone. DECIMALs already come back as exact strings.
+  dateStrings: ['DATE'],
 });
